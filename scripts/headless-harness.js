@@ -81,6 +81,7 @@ vm.runInContext(
   "set save(v) { save = v; }," +
   "defaultSave, frontlineIds, provinceState, isBangkokUnlocked, rankKey, " +
   "isProvinceLiberated, liberatedProvinceCount, liberatedDistrictCount, " +
+  "bfsPath, unlockPathTo, computePath, nextBlocker, selectProvince, " +
   "snapshotSave, checkAchievements, boot, persist, buyHeart, streakHeartReward };",
   ctx
 );
@@ -95,7 +96,9 @@ function assert(cond, msg) {
   await FT.boot();
   assert(FT.PROVINCES.length === 77, "77 provinces loaded");
   assert(FT.PRE_BANGKOK === 229, "PRE_BANGKOK is 229");
-  assert(Object.keys(FT.I18N.en).length === 123, "123 i18n keys");
+  assert(Object.keys(FT.I18N.en).length === 138, "138 i18n keys");
+  assert(Object.keys(FT.I18N.my).length === 138, "138 i18n keys (my)");
+  assert(Object.keys(FT.I18N.th).length === 138, "138 i18n keys (th)");
 
   // start a new game
   FT.save = FT.defaultSave("Jeff", "aria");
@@ -119,6 +122,37 @@ function assert(cond, msg) {
   FT.save.liberated["phang-nga"] = [FT.DISTRICTS["phang-nga"][0].id];
   assert(FT.liberatedProvinceCount() === 1, "partial province does not count");
   assert(!FT.frontlineIds().has("ranong"), "Ranong stays locked (Phang Nga not fully liberated)");
+
+  // --- choose-province tab: BFS paths ---
+  assert(JSON.stringify(FT.bfsPath("phuket", "phang-nga")) === JSON.stringify(["phuket", "phang-nga"]),
+    "BFS path Phuket -> Phang Nga is direct");
+  assert(JSON.stringify(FT.bfsPath("phuket", "krabi")) === JSON.stringify(["phuket", "phang-nga", "krabi"]),
+    "BFS path Phuket -> Krabi goes via Phang Nga");
+  assert(JSON.stringify(FT.bfsPath("phuket", "phuket")) === JSON.stringify(["phuket"]),
+    "BFS path to self is [self]");
+  let pth = FT.computePath("phang-nga");
+  assert(pth.kind === "play" && JSON.stringify(pth.steps) === JSON.stringify(["phuket", "phang-nga"]),
+    "frontline Phang Nga: play path from Phuket");
+  pth = FT.computePath("krabi");
+  assert(pth.kind === "unlock" && JSON.stringify(pth.steps) === JSON.stringify(["phuket", "phang-nga", "krabi"])
+    && JSON.stringify(pth.mustClear) === JSON.stringify(["phang-nga", "krabi"]),
+    "locked Krabi: unlock path lists Phang Nga then Krabi to clear");
+  assert(FT.nextBlocker("krabi") === "phang-nga", "next blocker for Krabi is Phang Nga");
+  assert(FT.nextBlocker("phang-nga") === null, "frontline province has no blocker");
+  pth = FT.computePath("phuket");
+  assert(pth.kind === "here", "current position reports kind 'here'");
+  pth = FT.computePath("bangkok");
+  assert(pth.kind === "unlock-bangkok" && pth.mustClear.length === 76 - FT.liberatedProvinceCount(),
+    "Bangkok: unlock-bangkok kind, mustClear = all still-occupied provinces");
+  // after liberating Phuket, Krabi's unlock path starts at Phang Nga's liberated neighbour
+  FT.save.liberated["phuket"] = FT.DISTRICTS["phuket"].map((s) => s.id);
+  pth = FT.computePath("krabi");
+  assert(pth.kind === "unlock" && JSON.stringify(pth.steps) === JSON.stringify(["phuket", "phang-nga", "krabi"]),
+    "unlock path still routes via Phang Nga after Phuket is liberated");
+  // choose-tab selection is the same entry point as a map click
+  FT.selectProvince("krabi");
+  assert(FT.save.liberated["phuket"].length === 3, "selectProvince does not change progress");
+  FT.save.liberated = {};
 
   // liberate everything except Bangkok
   for (const p of FT.PROVINCES) {

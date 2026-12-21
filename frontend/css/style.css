@@ -158,6 +158,41 @@ label { display: block; font-weight: 700; margin-bottom: 0.3rem; }
   width: 360px; flex-shrink: 0; background: #f8fafc; padding: 1rem;
   overflow-y: auto; max-height: calc(100vh - 52px); border-left: 1px solid #e2e8f0;
 }
+/* ---------- panel tabs / choose-province list ---------- */
+#panel-tabs { display: flex; gap: 0.4rem; margin-bottom: 0.8rem; }
+.panel-tab {
+  flex: 1; padding: 0.55rem 0.5rem; font-weight: 800; font-size: 0.95rem;
+  border: 2px solid #cbd5e1; border-radius: 10px; background: #fff; color: var(--ink);
+}
+.panel-tab.active { background: var(--violet); border-color: var(--violet); color: #fff; }
+#choose-search { margin-bottom: 0.5rem; }
+#choose-filters .choose-filter.active { background: var(--violet); color: #fff; }
+#path-box { margin: 0.2rem 0 0.8rem; }
+.path-card {
+  background: #ede9fe; border-left: 4px solid var(--violet); border-radius: 8px;
+  padding: 0.8rem 1rem; line-height: 1.5;
+}
+.path-card h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+.path-card ol { margin: 0.3rem 0 0.4rem; padding-left: 1.3rem; }
+.path-card ol li { margin: 0.15rem 0; }
+.path-card .step-done { color: var(--green); }
+.path-card .step-next { font-weight: 800; }
+#choose-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.choose-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+  width: 100%; text-align: left; background: #fff; border: 1px solid #e2e8f0;
+  border-radius: 10px; padding: 0.55rem 0.8rem; font-size: 0.95rem;
+}
+.choose-row:hover { border-color: var(--violet); }
+.choose-row.selected { border-color: var(--violet); background: #ede9fe; box-shadow: 0 0 0 1px var(--violet); }
+.choose-row.locked-row { opacity: 0.75; }
+.choose-row .choose-name { font-weight: 700; display: block; }
+.choose-row .choose-meta { font-size: 0.83rem; color: var(--muted); display: block; }
+.choose-row .choose-right { text-align: right; flex-shrink: 0; }
+.choose-row .choose-prog { font-size: 0.85rem; font-weight: 700; display: block; }
+.chip.playable { background: #fef3c7; color: #92400e; }
+.chip.here { background: #dbeafe; color: var(--blue); }
+
 #panel h2 { margin-top: 0; }
 .stage-row {
   display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;

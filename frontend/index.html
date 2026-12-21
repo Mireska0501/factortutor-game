@@ -77,12 +77,29 @@
       </div>
     </div>
     <aside id="panel">
+      <div id="panel-tabs" role="tablist">
+        <button id="tab-province" class="panel-tab active" data-i18n="panel.tabProvince" role="tab"></button>
+        <button id="tab-choose" class="panel-tab" data-i18n="panel.tabChoose" role="tab"></button>
+      </div>
+      <div id="view-province">
       <div id="panel-empty">
         <h2 data-i18n="app.title"></h2>
         <p data-i18n="intro.story"></p>
         <p class="muted" id="panel-hint"></p>
       </div>
       <div id="panel-province" class="hidden"></div>
+      </div>
+      <div id="view-choose" class="hidden">
+        <input id="choose-search" autocomplete="off" data-i18n-ph="choose.search">
+        <div id="choose-filters" class="row">
+          <button class="btn small ghost choose-filter active" data-filter="all" data-i18n="choose.all"></button>
+          <button class="btn small ghost choose-filter" data-filter="playable" data-i18n="choose.playable"></button>
+          <button class="btn small ghost choose-filter" data-filter="locked" data-i18n="choose.locked"></button>
+          <button class="btn small ghost choose-filter" data-filter="liberated" data-i18n="choose.liberated"></button>
+        </div>
+        <div id="path-box"></div>
+        <div id="choose-list"></div>
+      </div>
     </aside>
   </main>
 

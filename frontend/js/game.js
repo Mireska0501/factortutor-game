@@ -18,6 +18,9 @@ let TOTAL_PLAYABLE = 0;
 let PRE_BANGKOK = 0; // playable districts outside Bangkok
 let save = null;
 let selectedProvince = null;
+let panelTab = "province"; // "province" | "choose"
+let chooseFilter = "all"; // "all" | "playable" | "locked" | "liberated"
+let chooseQuery = "";
 let play = null; // current stage session
 let mapScene = null;
 
@@ -49,6 +52,7 @@ function applyI18n() {
   renderProgress();
   if (selectedProvince) renderPanel(selectedProvince);
   else renderPanelEmpty();
+  if (save) { renderPathBox(selectedProvince); renderChooseList(); }
 }
 function setLang(lang) {
   LANG = lang;
@@ -175,6 +179,88 @@ function provinceState(pid) {
   if (pid === "bangkok") return isBangkokUnlocked() ? "frontline" : "bangkok-locked";
   return frontlineIds().has(pid) ? "frontline" : "locked";
 }
+
+/* ---------------- paths (choose-province tab + map highlight) ---------------- */
+// BFS over the neighbour graph. Returns [fromId, ..., toId] or null.
+function bfsPath(fromId, toId) {
+  if (!BY_ID[fromId] || !BY_ID[toId]) return null;
+  if (fromId === toId) return [fromId];
+  const prev = { [fromId]: null };
+  const queue = [fromId];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const nb of BY_ID[cur].neighbors) {
+      if (!(nb in prev)) {
+        prev[nb] = cur;
+        if (nb === toId) {
+          const path = [toId];
+          let n = cur;
+          while (n !== null) { path.unshift(n); n = prev[n]; }
+          return path;
+        }
+        queue.push(nb);
+      }
+    }
+  }
+  return null;
+}
+// Shortest neighbour-path from the nearest liberated province (or the
+// starting province when nothing is liberated yet) to the target.
+function unlockPathTo(pid) {
+  const sources = liberatedProvinces();
+  if (sources.length === 0) sources.push(START_PROVINCE);
+  const prev = {};
+  const queue = [];
+  for (const s of sources) { prev[s] = null; queue.push(s); }
+  if (pid in prev) return [pid];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const nb of BY_ID[cur].neighbors) {
+      if (!(nb in prev)) {
+        prev[nb] = cur;
+        if (nb === pid) {
+          const path = [pid];
+          let n = cur;
+          while (n !== null) { path.unshift(n); n = prev[n]; }
+          return path;
+        }
+        queue.push(nb);
+      }
+    }
+  }
+  return null;
+}
+// One canonical answer for "how do I get to pid?" — used by the Choose
+// tab list, the path box, and the map highlight, so they never disagree.
+// kind: "here" | "liberated" | "play" | "unlock" | "unlock-bangkok"
+// steps: province ids in travel order. mustClear: steps that still need
+// liberating, in the order they must be cleared (target last).
+function computePath(pid) {
+  if (!BY_ID[pid] || !save) return null;
+  const pos = (save.position && BY_ID[save.position]) ? save.position : START_PROVINCE;
+  if (pid === pos) return { kind: "here", steps: [pid], mustClear: [] };
+  const state = provinceState(pid);
+  if (state === "bangkok-locked") {
+    const steps = unlockPathTo(pid);
+    const remaining = PROVINCES.filter((p) => p.id !== "bangkok" && !isProvinceLiberated(p.id));
+    return { kind: "unlock-bangkok", steps, mustClear: remaining.map((p) => p.id) };
+  }
+  if (state === "locked") {
+    const steps = unlockPathTo(pid);
+    const mustClear = (steps || []).filter((id) => id !== steps[0] && !isProvinceLiberated(id));
+    return { kind: "unlock", steps, mustClear };
+  }
+  // liberated or frontline: the route from where the player stands now.
+  const steps = bfsPath(pos, pid);
+  return { kind: state === "liberated" ? "liberated" : "play", steps, mustClear: [] };
+}
+// First province on the unlock path that is still occupied — the one the
+// player must clear next to get any closer to pid. Null if pid is playable.
+function nextBlocker(pid) {
+  const path = computePath(pid);
+  if (!path || path.kind !== "unlock") return null;
+  return path.mustClear[0] || null;
+}
 function rankKey() {
   const n = liberatedProvinceCount();
   if (n >= 77) return "conqueror";
@@ -289,6 +375,119 @@ function renderPanel(pid) {
   box.innerHTML = html;
   box.querySelectorAll("[data-play]").forEach((b) => {
     b.onclick = () => startStage(pid, b.dataset.play);
+  });
+}
+
+/* ---------------- choose-province tab + path ---------------- */
+// One entry point for choosing a province — from the map AND from the
+// list. Same selection, same panel, same path, same map highlight.
+function selectProvince(pid) {
+  if (!BY_ID[pid]) return;
+  selectedProvince = pid;
+  renderPanel(pid);
+  renderPathBox(pid);
+  renderChooseList();
+  if (mapScene) mapScene.drawMap();
+}
+function setPanelTab(tab) {
+  panelTab = tab;
+  $("tab-province").classList.toggle("active", tab === "province");
+  $("tab-choose").classList.toggle("active", tab === "choose");
+  $("view-province").classList.toggle("hidden", tab !== "province");
+  $("view-choose").classList.toggle("hidden", tab !== "choose");
+  if (tab === "choose") { renderPathBox(selectedProvince); renderChooseList(); }
+}
+function pathStepLabel(pid, path) {
+  const p = BY_ID[pid];
+  const done = isProvinceLiberated(pid);
+  const isNext = path.mustClear.length > 0 && pid === path.mustClear[0];
+  const cls = done ? "step-done" : isNext ? "step-next" : "";
+  const mark = done ? ` ✓ ${esc(t("map.liberated"))}` : "";
+  return `<li class="${cls}">${esc(provinceDisplayName(p))}${mark}</li>`;
+}
+function renderPathBox(pid) {
+  const box = $("path-box");
+  if (!box) return;
+  if (!pid || !BY_ID[pid]) {
+    box.innerHTML = `<div class="path-card"><b>${esc(t("panel.tabChoose"))}</b>` +
+      `<p class="muted">${esc(t("map.frontline"))}</p></div>`;
+    return;
+  }
+  const path = computePath(pid);
+  const p = BY_ID[pid];
+  let html = `<div class="path-card">`;
+  if (path.kind === "here") {
+    html += `<h3>${esc(t("choose.pathHere"))} — ${esc(provinceDisplayName(p))}</h3>`;
+  } else if (path.kind === "unlock" || path.kind === "unlock-bangkok") {
+    html += `<h3>${esc(t("choose.pathUnlockTitle"))} — ${esc(provinceDisplayName(p))}</h3>`;
+    if (path.steps) {
+      html += `<ol>${path.steps.map((id) => pathStepLabel(id, path)).join("")}</ol>`;
+    }
+    if (path.kind === "unlock-bangkok") {
+      html += `<p>${esc(t("province.bangkokLocked"))}</p>` +
+        `<p><b>${esc(t("choose.pathMustClear"))}:</b> ` +
+        `${esc(t("map.progressProvinces"))} ${liberatedProvinceCount()} / 76 · ` +
+        `${esc(t("map.progressDistricts"))} ${liberatedDistrictCount(true)} / ${PRE_BANGKOK}</p>`;
+    } else if (path.mustClear.length) {
+      html += `<p><b>${esc(t("choose.pathMustClear"))}:</b> ` +
+        path.mustClear.map((id) => esc(BY_ID[id].name_en)).join(" → ") + `</p>`;
+    }
+  } else {
+    html += `<h3>${esc(t("choose.pathTitle"))} — ${esc(provinceDisplayName(p))}</h3>`;
+    if (path.steps && path.steps.length > 1) {
+      html += `<ol>${path.steps.map((id) => pathStepLabel(id, path)).join("")}</ol>`;
+    } else {
+      html += `<p>${esc(t("choose.pathHere"))}</p>`;
+    }
+  }
+  html += `<button class="btn small" id="path-view-btn">${esc(t("choose.viewProvince"))}</button></div>`;
+  box.innerHTML = html;
+  $("path-view-btn").onclick = () => setPanelTab("province");
+}
+function chooseRowLockReason(pid) {
+  if (pid === "bangkok" && !isBangkokUnlocked()) return t("province.bangkokLocked");
+  const blocker = nextBlocker(pid);
+  return blocker ? `${t("choose.pathClearedFirst")}: ${BY_ID[blocker].name_en}` : "";
+}
+function renderChooseList() {
+  const list = $("choose-list");
+  if (!list || !save) return;
+  const q = chooseQuery.trim().toLowerCase();
+  const rows = PROVINCES.filter((p) => {
+    const state = provinceState(p.id);
+    if (chooseFilter === "playable" && !(state === "frontline" || state === "liberated")) return false;
+    if (chooseFilter === "locked" && !(state === "locked" || state === "bangkok-locked")) return false;
+    if (chooseFilter === "liberated" && state !== "liberated") return false;
+    if (q) {
+      const hay = `${p.name_en} ${p.name_th} ${p.name_my} ${p.region_name.en}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if (!rows.length) {
+    list.innerHTML = `<p class="muted">${esc(t("choose.noResults"))}</p>`;
+    return;
+  }
+  list.innerHTML = rows.map((p) => {
+    const state = provinceState(p.id);
+    const done = (save.liberated[p.id] || []).length;
+    const total = (DISTRICTS[p.id] || []).length;
+    const chipCls = state === "liberated" ? "done" : state === "frontline" ? "playable" : "locked";
+    const chipTxt = state === "bangkok-locked" ? t("map.bangkok")
+      : state === "frontline" ? t("choose.playable")
+      : t(`map.${state}`);
+    const here = save.position === p.id
+      ? ` <span class="chip here">${esc(t("choose.youAreHere"))}</span>` : "";
+    const reason = (state === "locked" || state === "bangkok-locked")
+      ? `<span class="choose-meta">${esc(chooseRowLockReason(p.id))}</span>` : "";
+    return `<button class="choose-row ${p.id === selectedProvince ? "selected" : ""} ${state === "locked" || state === "bangkok-locked" ? "locked-row" : ""}" data-prov="${p.id}">` +
+      `<span><span class="choose-name">${esc(provinceDisplayName(p))}${here}</span>` +
+      `<span class="choose-meta">${esc(p.region_name[LANG] || p.region_name.en)}</span>${reason}</span>` +
+      `<span class="choose-right"><span class="chip ${chipCls}">${esc(chipTxt)}</span>` +
+      `<span class="choose-prog">${done} / ${total}</span></span></button>`;
+  }).join("");
+  list.querySelectorAll("[data-prov]").forEach((b) => {
+    b.onclick = () => selectProvince(b.dataset.prov);
   });
 }
 
@@ -421,8 +620,7 @@ class MapScene extends Phaser.Scene {
       });
       zone.on("pointerup", () => {
         if (this._dragged) return; // it was a pan, not a click
-        renderPanel(p.id);
-        this.drawMap();
+        selectProvince(p.id);
       });
       this.layer.add(zone);
       // markers at centroid
@@ -435,6 +633,30 @@ class MapScene extends Phaser.Scene {
       if (p.id === selectedProvince) {
         g.lineStyle(3, 0xffffff, 1);
         for (const pts of polys) g.strokePoints(pts, true);
+      }
+    }
+    // highlighted route to the selected province (same path as the
+    // Choose tab shows): numbered steps through province centroids.
+    if (selectedProvince && save) {
+      const path = computePath(selectedProvince);
+      const steps = path && path.steps ? path.steps : [];
+      if (steps.length > 1) {
+        const pts = steps.map((id) => {
+          const [x, y] = project(BY_ID[id].centroid[0], BY_ID[id].centroid[1]);
+          return [x, y];
+        });
+        g.lineStyle(4, 0xfacc15, 0.95);
+        g.beginPath();
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+        g.strokePath();
+        steps.forEach(([x, y], i) => {
+          const num = this.add.text(x, y, String(i + 1), {
+            fontSize: "15px", fontStyle: "bold", color: "#0f172a",
+            backgroundColor: "#facc15", padding: { x: 6, y: 3 },
+          }).setOrigin(0.5);
+          this.layer.add(num);
+        });
       }
     }
     // character token at current position
@@ -683,6 +905,8 @@ function endStage(cleared) {
   renderHUD();
   renderProgress();
   renderPanel(provId);
+  renderPathBox(provId);
+  renderChooseList();
   if (mapScene) mapScene.drawMap();
   if (provinceDone) {
     $("milestone-saved").textContent = `${t("milestone.saved")} — ${BY_ID[provId].name_en}`;
@@ -729,6 +953,8 @@ $("milestone-btn").onclick = () => {
   renderHUD();
   renderProgress();
   renderPanelEmpty();
+  renderPathBox(selectedProvince);
+  renderChooseList();
   if (mapScene) mapScene.drawMap();
   toast(`${t("milestone.saved")} — ${m.label}`);
 };
@@ -792,8 +1018,21 @@ function enterGame() {
   $("intro").classList.add("hidden");
   $("hud").classList.remove("hidden");
   $("main").classList.remove("hidden");
+  $("tab-province").onclick = () => setPanelTab("province");
+  $("tab-choose").onclick = () => setPanelTab("choose");
+  $("choose-search").oninput = (e) => { chooseQuery = e.target.value; renderChooseList(); };
+  document.querySelectorAll(".choose-filter").forEach((b) => {
+    b.onclick = () => {
+      chooseFilter = b.dataset.filter;
+      document.querySelectorAll(".choose-filter").forEach((x) =>
+        x.classList.toggle("active", x === b));
+      renderChooseList();
+    };
+  });
   applyI18n();
   renderPanelEmpty();
+  renderPathBox(null);
+  renderChooseList();
   initMap();
 }
 
