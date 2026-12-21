@@ -1,4 +1,4 @@
-/* FactorTutor — alien-invasion polynomial factorization game.
+/* Factor Tutor — alien-invasion polynomial factorization game.
    Frontend: Phaser 3 map + vanilla JS. Backend: FastAPI + SymPy.
    English is the base language; EN / MY / TH switcher everywhere.
    Progress is saved in localStorage (demo). */
@@ -1084,7 +1084,7 @@ async function boot() {
     showIntro();
   } catch (e) {
     document.body.innerHTML = `<div style="color:#fff;padding:2rem;font-family:system-ui">` +
-      `<h1>FactorTutor</h1><p>Could not load game data. Is the backend running?<br>` +
+      `<h1>Factor Tutor</h1><p>Could not load game data. Is the backend running?<br>` +
       `<code>PYTHONPATH=src .venv/bin/python -m uvicorn factortutor.app:app --reload</code></p></div>`;
   }
 }
