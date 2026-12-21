@@ -60,6 +60,57 @@ def test_generate_each_tier():
         assert data["tier"] == tier
         assert "problem" in data
         assert "factored" not in data  # answer must not leak to the frontend
+        assert data["problem_id"]  # unique instance id for idempotency
+
+
+def test_generate_problem_ids_unique():
+    ids = {
+        client.post("/api/generate", json={"tier": "easy"}).json()["problem_id"]
+        for _ in range(5)
+    }
+    assert len(ids) == 5
+
+
+def test_diagnose_double_submit_same_problem_id():
+    """A replayed correct submission for one problem instance is flagged.
+
+    Regression test for the double-submit bug: pressing Enter twice quickly
+    used to score the same problem twice. The server now marks the second
+    (identical) submission as a duplicate so it can never be awarded again.
+    """
+    pid = client.post("/api/generate", json={"tier": "easy"}).json()["problem_id"]
+    body = {"problem": "x^2 - 5x + 6", "attempt": "(x-2)(x-3)",
+            "problem_id": pid}
+    first = client.post("/api/diagnose", json=body)
+    assert first.status_code == 200
+    assert first.json()["is_correct"] is True
+    assert first.json()["duplicate"] is False
+    second = client.post("/api/diagnose", json=body)
+    assert second.status_code == 200
+    assert second.json()["is_correct"] is True
+    assert second.json()["duplicate"] is True
+
+
+def test_diagnose_wrong_attempt_retryable_same_problem_id():
+    """Wrong attempts are NOT consumed: the player may retry the problem."""
+    pid = client.post("/api/generate", json={"tier": "easy"}).json()["problem_id"]
+    wrong = {"problem": "x^2 - 5x + 6", "attempt": "(x+2)(x+3)",
+             "problem_id": pid}
+    assert client.post("/api/diagnose", json=wrong).json()["duplicate"] is False
+    assert client.post("/api/diagnose", json=wrong).json()["duplicate"] is False
+    right = {"problem": "x^2 - 5x + 6", "attempt": "(x-2)(x-3)",
+             "problem_id": pid}
+    assert client.post("/api/diagnose", json=right).json()["duplicate"] is False
+
+
+def test_diagnose_without_problem_id_still_works():
+    """Older clients that send no problem_id keep working."""
+    r = client.post("/api/diagnose", json={
+        "problem": "x^2 - 5x + 6", "attempt": "(x-2)(x-3)",
+    })
+    assert r.status_code == 200
+    assert r.json()["is_correct"] is True
+    assert r.json()["duplicate"] is False
 
 
 def test_generate_bad_tier():

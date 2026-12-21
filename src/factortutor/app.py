@@ -14,6 +14,8 @@ Run:  PYTHONPATH=src .venv/bin/python -m uvicorn factortutor.app:app --reload
 from __future__ import annotations
 
 import json
+import uuid
+from collections import deque
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -98,12 +100,24 @@ def generate(req: GenerateRequest):
         raise HTTPException(status_code=400,
                             detail=f"Unknown tier {req.tier!r}; expected one of {TIERS}.")
     problem = generate_problem(req.tier, seed=req.seed)
-    return problem.public()
+    # Unique id for this problem instance: the frontend sends it back with
+    # /api/diagnose so a replayed submission can be recognised (see below).
+    return {"problem_id": str(uuid.uuid4()), **problem.public()}
+
+
+# Problem instances already scored correct, newest last (bounded so a long
+# session cannot grow this without limit). Only correct answers are
+# recorded: a wrong attempt must remain retryable for the same problem.
+_SCORED_CORRECT_IDS: deque[str] = deque(maxlen=1000)
 
 
 class DiagnoseRequest(BaseModel):
     problem: str
     attempt: str
+    problem_id: str | None = Field(
+        default=None,
+        description="Id from /api/generate for this problem instance; "
+                    "omitted by older clients, which still work.")
 
 
 @app.post("/api/diagnose")
@@ -112,8 +126,17 @@ def diagnose_attempt(req: DiagnoseRequest):
         result = diagnose(req.problem, req.attempt)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    duplicate = False
+    if req.problem_id is not None and result.is_correct:
+        if req.problem_id in _SCORED_CORRECT_IDS:
+            # Replay of an already-scored problem instance: return the
+            # diagnosis but flag it so the caller never awards it twice.
+            duplicate = True
+        else:
+            _SCORED_CORRECT_IDS.append(req.problem_id)
     return {
         "is_correct": result.is_correct,
+        "duplicate": duplicate,
         "misconception": result.misconception,
         "misconception_label": result.misconception_label,
         "explanation": result.explanation,

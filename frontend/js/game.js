@@ -756,7 +756,8 @@ function startStage(provId, stageId) {
   play = {
     provId, stage,
     tasks: stageTasks(stage),
-    idx: 0, problem: null, currentTier: null,
+    idx: 0, problem: null, problemId: null, currentTier: null,
+    submitting: false, // in-flight guard: one submit per problem (see submitAttempt)
   };
   $("practice-title").textContent =
     `${BY_ID[provId].name_en} — ${stage.name_en} (${stage.name_th})` +
@@ -773,6 +774,10 @@ function startStage(provId, stageId) {
 async function nextTask() {
   if (!play) return;
   if (play.idx >= play.tasks.length) { endStage(true); return; }
+  // New problem: the previous problem's submit lock is released here only.
+  play.submitting = false;
+  play.problem = null;
+  play.problemId = null;
   const tier = play.provId === "bangkok" ? "bangkok"
     : play.tasks[play.idx] === "hard" && play.stage.is_boss ? "hard"
     : play.tasks[play.idx];
@@ -782,11 +787,13 @@ async function nextTask() {
   $("practice-hearts").textContent = `♥ ${save.hearts}/${MAX_HEARTS}`;
   $("problem-text").textContent = "…";
   $("attempt").value = "";
+  $("attempt").disabled = false;
   $("diagnose-btn").disabled = false;
   updateBossBar();
   try {
     const p = await api("/api/generate", "POST", { tier });
     play.problem = p.problem;
+    play.problemId = p.problem_id || null;
     $("problem-text").textContent = prettyProblem(p.problem);
   } catch (e) {
     $("problem-text").textContent = t("common.error");
@@ -805,17 +812,33 @@ function updateBossBar() {
 }
 async function submitAttempt() {
   if (!play || !play.problem) return;
+  // Double-submit guard: the Diagnose button is disabled on submit, but
+  // the Enter keydown handler bypasses it, so a second Enter while the
+  // first diagnosis is still in flight used to re-score the same problem
+  // (+10 coins and +1 task index twice). Ignore any further submit for
+  // this problem until nextTask() loads the next one.
+  if (play.submitting) return;
   const attempt = $("attempt").value.trim();
   if (!attempt) return;
+  play.submitting = true;
   $("diagnose-btn").disabled = true;
+  $("attempt").disabled = true;
   let result;
   try {
-    result = await api("/api/diagnose", "POST", { problem: play.problem, attempt });
+    result = await api("/api/diagnose", "POST", {
+      problem: play.problem, attempt,
+      problem_id: play.problemId || undefined,
+    });
   } catch (e) {
     toast(t("common.error"));
+    play.submitting = false;
+    $("attempt").disabled = false;
     $("diagnose-btn").disabled = false;
     return;
   }
+  // Server-side backstop: a replayed submission for an already-scored
+  // problem instance comes back flagged duplicate — never award it twice.
+  if (result.duplicate) return;
   const box = $("practice-result");
   box.classList.add("show");
   if (result.is_correct) {
@@ -871,6 +894,10 @@ async function submitAttempt() {
     checkAchievements();
   };
   $("answer-btn").onclick = () => $("answer-box").classList.remove("hidden");
+  // Wrong answer: the player may retry this same problem, so release the
+  // submit lock. (A correct answer keeps it locked until nextTask.)
+  play.submitting = false;
+  $("attempt").disabled = false;
   $("diagnose-btn").disabled = false;
   if (over) {
     setTimeout(() => {
@@ -934,8 +961,11 @@ $("reset-btn").onclick = () => {
   }
 };
 $("diagnose-btn").onclick = submitAttempt;
-$("attempt").addEventListener("keydown", (e) => { if (e.key === "Enter") submitAttempt(); });
-$("new-problem-btn").onclick = () => { if (play) nextTask(); };
+// The button is disabled while a diagnosis is in flight, but a keydown
+// listener is not blocked by that — submitAttempt's own guard is the
+// authority, this check just avoids a pointless call.
+$("attempt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("diagnose-btn").disabled) submitAttempt(); });
+$("new-problem-btn").onclick = () => { if (play && !play.submitting) nextTask(); };
 $("practice-quit").onclick = () => {
   play = null;
   closeOverlay("practice");

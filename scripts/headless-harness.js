@@ -36,7 +36,30 @@ const localStorageStub = {
   setItem: (k, v) => { store[k] = String(v); },
   removeItem: (k) => { delete store[k]; },
 };
-const fetchStub = async (url) => {
+let diagnoseCalls = 0;
+const fetchStub = async (url, opts) => {
+  if (url === "/api/generate") {
+    return { ok: true, json: async () => ({
+      problem: "x^2 - 5x + 6", kind: "monic quadratic", tier: "easy",
+      degree: 2, problem_id: "prob-1",
+    }) };
+  }
+  if (url === "/api/diagnose") {
+    diagnoseCalls += 1;
+    // Small delay so a rapid second submit lands while the first is in flight.
+    await new Promise((r) => setTimeout(r, 50));
+    const body = JSON.parse(opts.body);
+    const correct = body.attempt.replace(/\s+/g, "") === "(x-2)(x-3)";
+    return { ok: true, json: async () => ({
+      is_correct: correct, duplicate: false,
+      misconception: correct ? null : "sign_error",
+      misconception_label: correct ? "" : "Sign error",
+      explanation: correct ? "" : "Check the signs of the factors.",
+      hint: "What two numbers multiply to 6 and add to -5?",
+      correct_factorization: "(x - 2)(x - 3)",
+      student_expanded: "x^2 - 5x + 6", problem_expanded: "x^2 - 5x + 6",
+    }) };
+  }
   const file = url.replace("/static/data/", "frontend/data/");
   const text = fs.readFileSync(path.join(ROOT, file), "utf-8");
   return { ok: true, json: async () => JSON.parse(text) };
@@ -79,6 +102,8 @@ vm.runInContext(
   "get PRE_BANGKOK() { return PRE_BANGKOK; }," +
   "get save() { return save; }," +
   "set save(v) { save = v; }," +
+  "get play() { return play; }," +
+  "submitAttempt, nextTask, startStage, " +
   "defaultSave, frontlineIds, provinceState, isBangkokUnlocked, rankKey, " +
   "isProvinceLiberated, liberatedProvinceCount, liberatedDistrictCount, " +
   "bfsPath, unlockPathTo, computePath, nextBlocker, selectProvince, " +
@@ -109,6 +134,34 @@ function assert(cond, msg) {
   assert(FT.provinceState("bangkok") === "bangkok-locked", "Bangkok locked at start");
   assert(!FT.isBangkokUnlocked(), "Bangkok not unlocked at start");
   assert(FT.rankKey() === "ordinary", "rank starts as Ordinary Student");
+
+  // --- double-submit regression: Enter twice quickly must score once ---
+  const firstStage = FT.DISTRICTS["phuket"][0].id;
+  FT.startStage("phuket", firstStage);
+  await new Promise((r) => setTimeout(r, 150)); // let nextTask load the problem
+  assert(FT.play && FT.play.problem === "x^2 - 5x + 6", "stage loads a problem");
+  // Wrong answer first: the lock must release so the player can retry.
+  documentStub.getElementById("attempt").value = "(x+2)(x+3)";
+  await FT.submitAttempt();
+  assert(diagnoseCalls === 1, "wrong answer sends exactly 1 diagnose call");
+  assert(FT.save.hearts === 2, "wrong answer costs 1 heart");
+  assert(FT.play.idx === 0, "wrong answer does not advance the task");
+  assert(FT.play.submitting === false, "submit lock released after wrong answer");
+  // Correct answer, submitted twice in rapid succession (the bug: the
+  // second Enter used to re-score the same problem, +10 coins and +1 task).
+  const coinsBefore = FT.save.coins;
+  documentStub.getElementById("attempt").value = "(x-2)(x-3)";
+  await Promise.all([FT.submitAttempt(), FT.submitAttempt()]);
+  assert(diagnoseCalls === 2, "rapid double-submit sends only 1 more diagnose call");
+  assert(FT.save.coins === coinsBefore + 10, "double-submit awards +10 coins once, not +20");
+  assert(FT.save.correct === 1, "double-submit counts 1 correct answer, not 2");
+  assert(FT.play.idx === 1, "double-submit advances exactly 1 task, not 2");
+  assert(FT.play.submitting === true, "submit stays locked until the next problem loads");
+  await new Promise((r) => setTimeout(r, 1600)); // correct-answer pause -> nextTask
+  assert(FT.play.idx === 1 && FT.play.submitting === false,
+    "next problem releases the submit lock");
+  FT.save = FT.defaultSave("Jeff", "aria");
+  FT.persist();
 
   // liberate Phuket's 3 districts (not via play — direct state edit)
   FT.save.liberated["phuket"] = FT.DISTRICTS["phuket"].map((s) => s.id);
