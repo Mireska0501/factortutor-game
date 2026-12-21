@@ -89,14 +89,20 @@ def parse_expression(text: str) -> Expr:
         raise ValueError("Expression must be a non-empty string.")
     try:
         expr = parse_expr(
-            text.strip(), local_dict={"x": x}, transformations=_TRANSFORMATIONS
+            text.strip(),
+            local_dict={"x": x},
+            transformations=_TRANSFORMATIONS,
+            evaluate=False,
         )
     except Exception as exc:  # noqa: BLE001 - re-raised as ValueError
         raise ValueError(f"Could not parse expression {text!r}: {exc}") from exc
-    # Deliberately NOT expanded here: diagnosis needs to see the student's
-    # factored form, e.g. (x-2)(x-3) rather than x**2 - 5*x + 6. Callers
-    # that need the expanded form use expand() themselves.
-    expr = sympify(expr)
+    # Deliberately parsed with evaluate=False and NOT sympified: diagnosis
+    # needs to see the student's factored form *as written*, e.g.
+    # 2*(x-2)*(x+4) rather than the auto-evaluated (x+4)*(2*x-4).
+    # SymPy's default evaluation absorbs a leading numeric coefficient
+    # into a linear factor (2*(x-2) -> 2*x-4), which made every correct
+    # non-monic answer look "incomplete". Callers that need the expanded
+    # form use expand() themselves.
     if expr.free_symbols - {x}:
         raise ValueError(f"Only polynomials in x are supported, got {text!r}.")
     try:
@@ -121,16 +127,67 @@ def _readable_factors(expr: Expr) -> list[str]:
     return parts or [str(expr)]
 
 
-def _is_fully_factored(expr: Expr) -> bool:
-    """True if no factor in the expression can itself be factored further."""
-    if expr.is_Add:
-        # A sum is not a factored form (unless it is a single irreducible term).
+def _same_polynomial(a: Expr, b: Expr) -> bool:
+    """True if two expressions are the same polynomial in ``x``.
+
+    Plain ``==`` is unreliable here: unevaluated parses (see
+    ``parse_expression``) can keep a non-canonical term order, so two
+    equal polynomials may compare unequal structurally. Comparing their
+    ``Poly`` forms canonicalizes coefficients and term order.
+    """
+    try:
+        return Poly(a, x) == Poly(b, x)
+    except Exception:  # noqa: BLE001 - fall back to structural equality
+        return a == b
+
+
+def _is_primitive_irreducible(expr: Expr) -> bool:
+    """True if ``expr`` is a single polynomial factor that cannot be split
+    further over the integers: its coefficients share no common factor
+    > 1 (it is *primitive*) and it is not a product/power of lower-degree
+    integer polynomials.
+
+    A leading numeric coefficient must live as its own factor, e.g. in
+    2*(x-2)*(x+4) the ``2`` is a separate factor and (x-2) is primitive.
+    By contrast (2*x-4) is *not* primitive — it still contains the factor
+    2 — so an attempt written as (x+4)*(2*x-4) is incomplete, even though
+    it expands to the right polynomial.
+    """
+    try:
+        poly = Poly(expr, x)
+    except Exception:  # noqa: BLE001 - fall back to SymPy's factor test
         return factor(expr) == expr
+    if poly.degree() <= 0:
+        return True
+    content, _primitive = poly.primitive()
+    if int(content) != 1:
+        return False
+    if poly.degree() == 1:
+        return True
+    _, pairs = factor_list(poly.as_expr(), x)
+    return (
+        len(pairs) == 1
+        and pairs[0][1] == 1
+        and Poly(pairs[0][0], x).degree() == poly.degree()
+    )
+
+
+def _is_fully_factored(expr: Expr) -> bool:
+    """True if every factor in the expression, as written, is primitive
+    and irreducible over the integers.
+
+    Operates on the unevaluated parse (see ``parse_expression``): a
+    numeric coefficient stays its own factor, so 2*(x-2)*(x+4) is fully
+    factored, while (x+4)*(2*x-4) is not — the (2*x-4) factor still
+    hides a factor of 2.
+    """
+    if expr.is_number:
+        return True
     if expr.is_Mul:
         return all(_is_fully_factored(arg) for arg in expr.args)
     if expr.is_Pow:
         return _is_fully_factored(expr.base)
-    return factor(expr) == expr
+    return _is_primitive_irreducible(expr)
 
 
 def factor_polynomial(text: str) -> Factorization:
@@ -233,7 +290,7 @@ def diagnose(problem: str, attempt: str) -> Diagnosis:
         )
 
     # --- Attempt expands to the original: correct or incomplete. ---
-    if attempt_expanded == problem_expanded:
+    if _same_polynomial(attempt_expanded, problem_expanded):
         if factor(attempt_expr, x) == factor(problem_expr, x) and _is_fully_factored(
             attempt_expr
         ):
@@ -258,7 +315,7 @@ def diagnose(problem: str, attempt: str) -> Diagnosis:
     g = 0
     for c in poly.all_coeffs():
         g = gcd(g, abs(int(c)))
-    if g > 1 and expand(attempt_expanded * g) == problem_expanded:
+    if g > 1 and _same_polynomial(expand(attempt_expanded * g), problem_expanded):
         return result(
             False,
             "gcf_missed",
@@ -295,7 +352,7 @@ def diagnose(problem: str, attempt: str) -> Diagnosis:
     # --- Sign error: flipping the sign of a constant term fixes it. ---
     constants = _linear_constants(attempt_expr)
     if constants is not None:
-        if any(variant == problem_expanded for variant in _flipped_sign_variant(constants)):
+        if any(_same_polynomial(variant, problem_expanded) for variant in _flipped_sign_variant(constants)):
             coeffs = Poly(problem_expr, x).all_coeffs()
             middle = f", middle coefficient {coeffs[1]}" if len(coeffs) == 3 else ""
             return result(

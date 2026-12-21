@@ -51,6 +51,50 @@ def test_incomplete_factorization():
     assert result.misconception == "incomplete_factorization"
 
 
+def test_non_monic_correct_with_leading_coefficient():
+    # Regression: 2*(x-2)*(x+4) was rejected as "incomplete" because
+    # SymPy's default evaluation absorbs the 2 into a factor (2*x-4).
+    # The leading coefficient is a factor in its own right, not a sign
+    # that the factorization is incomplete.
+    for attempt in ("2*(x-2)*(x+4)", "2(x-2)(x+4)"):
+        result = diagnose("2x^2+4x-16", attempt)
+        assert result.is_correct, attempt
+        assert result.misconception is None
+
+
+def test_non_monic_correct_other_coefficients():
+    assert diagnose("3x^2+6x-9", "3*(x-1)*(x+3)").is_correct
+    assert diagnose("3x^2+6x-9", "3(x-1)(x+3)").is_correct
+    assert diagnose("2x^2-8", "2*(x-2)*(x+2)").is_correct
+    # Non-monic with the leading coefficient inside a linear factor.
+    assert diagnose("2x^2+7x+3", "(2x+1)(x+3)").is_correct
+    assert diagnose("6x^2+11x+3", "(3x+1)(2x+3)").is_correct
+    assert diagnose("2x^2+6x", "2x(x+3)").is_correct
+
+
+def test_non_monic_coefficient_hidden_in_a_factor_is_incomplete():
+    # (2*x-4) still hides a factor of 2, so it is not fully factored —
+    # even though it expands to the right polynomial. Same for (2*x+8).
+    result = diagnose("2x^2+4x-16", "(x+4)(2x-4)")
+    assert not result.is_correct
+    assert result.misconception == "incomplete_factorization"
+    result = diagnose("2x^2+4x-16", "(2x+8)(x-2)")
+    assert result.misconception == "incomplete_factorization"
+    result = diagnose("2x^2-8", "2*(x^2-4)")
+    assert result.misconception == "incomplete_factorization"
+
+
+def test_unfactored_form_is_incomplete_not_correct():
+    # An expanded / unfactored restatement expands correctly but is not
+    # a factorization at all.
+    assert diagnose("x^2-9", "x^2-9").misconception == "incomplete_factorization"
+    assert diagnose("x^2+2x+1", "x^2+2x+1").misconception == "incomplete_factorization"
+    # A perfect square written as a power is fully factored; an
+    # irreducible quadratic written as-is is too.
+    assert diagnose("x^2+2x+1", "(x+1)^2").is_correct
+    assert diagnose("x^2+4", "x^2+4").is_correct
+
+
 def test_not_equivalent():
     result = diagnose("x^2 - 5x + 6", "x^2 - 2x + 1")
     assert result.misconception == "not_equivalent"
