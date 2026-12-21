@@ -1,4 +1,4 @@
-"""FactorTutor backend — FastAPI + SymPy.
+"""Factor Tutor backend — FastAPI + SymPy.
 
 Serves the game data (77 real provinces, 233 playable district stages),
 generates fresh polynomial problems per tier, and diagnoses student
@@ -40,7 +40,7 @@ TOTAL_PLAYABLE = sum(len(v) for v in DISTRICTS.values())
 PRE_BANGKOK_PLAYABLE = TOTAL_PLAYABLE - len(DISTRICTS["bangkok"])
 
 app = FastAPI(
-    title="FactorTutor",
+    title="Factor Tutor",
     description="Alien-invasion polynomial factorization game — liberate "
                 "Thailand's 77 provinces with math.",
     version="0.1.0",
