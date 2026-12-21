@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FactorTutor — Liberate Thailand with Math</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script src="/static/vendor/phaser.min.js"></script>
+</head>
+<body>
+  <!-- ============ INTRO ============ -->
+  <div id="intro" class="overlay">
+    <div class="intro-card">
+      <div class="lang-switch" id="intro-lang"></div>
+      <div class="ufo-art" aria-hidden="true">
+        <span class="ufo"><span class="ufo-dome"></span><span class="ufo-disc"></span></span>
+        <span class="alien"><span class="alien-eye left"></span><span class="alien-eye right"></span></span>
+      </div>
+      <h1>FactorTutor</h1>
+      <p class="tagline" data-i18n="app.tagline"></p>
+      <p class="story" data-i18n="intro.story"></p>
+      <label for="player-name" data-i18n="intro.nameLabel"></label>
+      <input id="player-name" maxlength="20" autocomplete="off">
+      <label data-i18n="intro.characterLabel"></label>
+      <div class="chars" id="char-pick"></div>
+      <button id="start-btn" class="btn primary" data-i18n="intro.startBtn"></button>
+      <button id="continue-btn" class="btn secondary hidden" data-i18n="intro.continueBtn"></button>
+      <details class="rules">
+        <summary data-i18n="intro.howToPlay"></summary>
+        <ul id="rules-list"></ul>
+      </details>
+      <p class="credit">Map: geoBoundaries THA ADM1 (OpenStreetMap, ODbL) · District names: thailand-geography-json (MIT)</p>
+    </div>
+  </div>
+
+  <!-- ============ HUD ============ -->
+  <header id="hud" class="hidden">
+    <div class="hud-left">
+      <span class="logo">FactorTutor</span>
+      <span class="pill" id="hud-player"></span>
+      <span class="pill" id="hud-rank"></span>
+    </div>
+    <div class="hud-mid">
+      <span class="pill"><span class="heart">♥</span> <span id="hud-hearts">3</span></span>
+      <span class="pill"><span class="star">★</span> <span id="hud-stars">0</span></span>
+      <span class="pill"><span class="coin">●</span> <span id="hud-coins">0</span> <span data-i18n="hud.coins"></span></span>
+      <span class="pill"><span data-i18n="hud.streak"></span> <span id="hud-streak">0</span></span>
+      <span class="pill"><span data-i18n="hud.level"></span> <span id="hud-level">1</span></span>
+    </div>
+    <div class="hud-right">
+      <button class="btn small buy-heart-btn"></button>
+      <div class="lang-switch" id="hud-lang"></div>
+      <button id="ach-btn" class="btn small" data-i18n="ach.title"></button>
+      <button id="about-btn" class="btn small">?</button>
+      <button id="reset-btn" class="btn small danger" data-i18n="save.reset"></button>
+    </div>
+  </header>
+
+  <!-- ============ MAIN ============ -->
+  <main id="main" class="hidden">
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="map-tip" class="hidden"></div>
+      <div id="progress-bar">
+        <div class="prog-row">
+          <span data-i18n="map.progressDistricts"></span>: <b id="prog-districts">0 / 229</b>
+          <span class="spacer"></span>
+          <span data-i18n="map.progressProvinces"></span>: <b id="prog-provinces">0 / 76</b>
+        </div>
+        <div class="bar"><div id="prog-fill"></div></div>
+        <div class="legend">
+          <span><i class="sw liberated"></i><span data-i18n="map.liberated"></span></span>
+          <span><i class="sw occupied"></i><span data-i18n="map.occupied"></span></span>
+          <span><i class="sw frontline"></i><span data-i18n="map.frontline"></span></span>
+          <span><i class="sw locked"></i><span data-i18n="map.locked"></span></span>
+        </div>
+      </div>
+    </div>
+    <aside id="panel">
+      <div id="panel-empty">
+        <h2 data-i18n="app.title"></h2>
+        <p data-i18n="intro.story"></p>
+        <p class="muted" id="panel-hint"></p>
+      </div>
+      <div id="panel-province" class="hidden"></div>
+    </aside>
+  </main>
+
+  <!-- ============ PRACTICE MODAL ============ -->
+  <div id="practice" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="practice-title"></h2>
+        <button id="practice-quit" class="btn small ghost" data-i18n="play.quitBtn"></button>
+      </div>
+      <div id="boss-bar" class="hidden">
+        <span data-i18n="play.bossHp"></span>
+        <div class="bar boss"><div id="boss-fill"></div></div>
+      </div>
+      <p class="task-line"><span id="task-line"></span> · <span id="practice-hearts"></span> <button class="btn small ghost buy-heart-btn"></button></p>
+      <div class="fact-card" id="practice-fact"></div>
+      <div class="problem-box">
+        <label data-i18n="play.problem"></label>
+        <div class="problem" id="problem-text">…</div>
+        <div class="row">
+          <button id="new-problem-btn" class="btn small ghost" data-i18n="play.newProblemBtn"></button>
+        </div>
+      </div>
+      <label for="attempt" data-i18n="play.attemptLabel"></label>
+      <input id="attempt" autocomplete="off" data-i18n-ph="play.attemptPlaceholder">
+      <div class="row">
+        <button id="diagnose-btn" class="btn primary" data-i18n="play.diagnoseBtn"></button>
+      </div>
+      <div id="practice-result" class="result"></div>
+    </div>
+  </div>
+
+  <!-- ============ ACHIEVEMENTS MODAL ============ -->
+  <div id="ach-modal" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 data-i18n="ach.title"></h2>
+        <button class="btn small ghost" data-close="ach-modal">✕</button>
+      </div>
+      <div id="ach-list" class="ach-grid"></div>
+    </div>
+  </div>
+
+  <!-- ============ ABOUT MODAL ============ -->
+  <div id="about-modal" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 data-i18n="about.title"></h2>
+        <button class="btn small ghost" data-close="about-modal">✕</button>
+      </div>
+      <p data-i18n="about.text"></p>
+      <p class="muted" data-i18n="about.data"></p>
+      <button class="btn primary" data-close="about-modal" data-i18n="about.close"></button>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER MODAL ============ -->
+  <div id="gameover-modal" class="overlay hidden">
+    <div class="modal center">
+      <h2 data-i18n="gameover.title"></h2>
+      <p data-i18n="gameover.text"></p>
+      <button id="milestone-btn" class="btn primary" data-i18n="gameover.milestoneBtn"></button>
+      <button id="restart-district-btn" class="btn secondary" data-i18n="gameover.restartBtn"></button>
+    </div>
+  </div>
+
+  <!-- ============ LIBERATED MODAL ============ -->
+  <div id="liberated-modal" class="overlay hidden">
+    <div class="modal center">
+      <div class="flag-art" aria-hidden="true"><span class="flag-th"></span></div>
+      <h2 data-i18n="liberated.title"></h2>
+      <p id="liberated-text" data-i18n="liberated.text"></p>
+      <p class="muted" id="milestone-saved"></p>
+      <button class="btn primary" data-close="liberated-modal" data-i18n="liberated.continueBtn"></button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script src="/static/js/game.js"></script>
+</body>
+</html>
