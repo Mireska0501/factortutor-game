@@ -1,4 +1,4 @@
-"""API tests for the FactorTutor backend."""
+"""API tests for the Factor Tutor backend."""
 
 from fastapi.testclient import TestClient
 
@@ -137,5 +137,5 @@ def test_factor_endpoint():
 def test_index_serves_frontend():
     r = client.get("/")
     assert r.status_code == 200
-    assert "FactorTutor" in r.text
+    assert "Factor Tutor" in r.text
     assert "phaser.min.js" in r.text
