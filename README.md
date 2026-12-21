@@ -1,4 +1,4 @@
-# FactorTutor — Liberate Thailand with Math
+# Factor Tutor — Liberate Thailand with Math
 
 An alien-invasion educational game: aliens have occupied Thailand's 77
 provinces. You are an ordinary student from a tiny village in Phuket.
@@ -6,7 +6,7 @@ Your weapon is mathematics — solve polynomial factorizations, level up,
 and liberate every province. Bangkok, the final alien stronghold, opens
 only after every district in all 76 other provinces is liberated.
 
-FactorTutor is the playable version of a KMUTT M.Eng. thesis: an adaptive
+Factor Tutor is the playable version of a KMUTT M.Eng. thesis: an adaptive
 tutoring system for polynomial factorization using symbolic analysis and
 misconception diagnosis (Khaung & Dejdumrong, IV 2026).
 
